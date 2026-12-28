@@ -1,60 +1,58 @@
-COMMAND QUEUE SP   /   0.1 experimental   /   Northgard para Windows, 64 bits
+COMMAND QUEUE SP   /   0.2 de diagnóstico   /   Northgard para Windows 64 bits
 
-Objetivo
-Testar rotas de combatentes em uma partida local nova. O arquivo do jogo está
-em CommandQueueSP/script.hx. Não é necessário instalar o AttackMove.
-O pacote não contém mapa e não altera as partidas normais do jogo.
+Atualização da versão 0.1
+1. Feche o jogo. Na Steam, abra os arquivos locais do Northgard.
+2. Na pasta mods do jogo, abra a pasta do seu mapa de teste. Guarde uma
+   cópia do script da 0.1 fora dessa pasta, caso queira voltar à versão anterior.
+3. Substitua apenas o script.hx da 0.1 pelo que está na pasta CommandQueueSP
+   do ZIP. Ele fica ao lado de map.dat. Não aninhe duas pastas CommandQueueSP.
+   Não altere o mapa nem a cópia do AttackMove no Workshop.
+4. Inicie uma nova partida local para um jogador com o mapa de teste.
+   Não é necessário ter o AttackMove em execução.
 
-Instalação
-1. No editor do Northgard, crie e salve um mapa de teste novo com o nome
-   CommandQueueSP. Use um mapa em que seja possível recrutar guerreiros.
-2. Na Steam, abra as propriedades do Northgard, Arquivos instalados, Explorar.
-   Abra mods e a pasta do mapa que acabou de criar. Confira se há um map.dat.
-3. Extraia deste ZIP somente o arquivo script.hx para essa pasta, ao lado do
-   map.dat. Não substitua um script seu. Não altere a pasta do Workshop.
-4. Em Nova partida para um jogador, carregue esse mod local. Use apenas esse
-   mod no teste. Para remover, feche a partida e retire o script da pasta.
+Teste em um minuto
+Deixe o relógio da partida avançar. Procure o aviso “CQ 0.2 | Pronto”.
+Selecione um único guerreiro seu, parado e fora de combate. Segure Shift.
+Clique rapidamente com o botão ESQUERDO em três pontos de chão livre,
+afastados entre si e sem inimigos, formando um triângulo. Solte o Shift.
+Espere ver os pontos numerados e os deslocamentos sucessivos.
+Se o jogo exibir uma lista de eventos no painel do mod em Condições de
+Vitória, tire uma captura depois dos três cliques. Os últimos nove eventos
+ficam ali, inclusive se o jogo não exibir a notificação no topo da tela.
 
-Primeiro teste
-Selecione um guerreiro parado. Em terreno vazio, acessível e sem inimigos,
-segure Shift e clique com o botão esquerdo em três pontos bem separados.
-Desenhe um triângulo para distinguir o trajeto da ida direta ao último ponto.
-Solte Shift e mude a seleção. O guerreiro deve completar os três trechos.
-Depois teste uma ordem comum com o botão direito e acrescente mais dois
-pontos com Shift + esquerdo durante o deslocamento inicial.
+Diagnóstico
+S0     O script entrou em init.
+S1/S2  A sessão não foi reconhecida como partida local. Não há controles ativos.
+S3–S5  Erro ao obter os objetos de entrada ou registrar os controles.
+S6     Os controles foram registrados. Pronto indica a primeira atualização.
+K1     Primeiro evento de Shift. A tecla também é consultada ao clicar,
+       então o ponto pode ser aceito mesmo sem o aviso K1.
+K2     Clique direito com Shift. O jogo recebeu esse comando normalmente.
+I1–I3  Interface, entidade ou erro de identificação da área clicada.
+U1–U3  Sem combatente elegível, unidade indisponível, fuga ou nova tarefa.
+P1/P2  O jogo não identificou uma posição ou um território.
+Ponto  O destino entrou na fila. Número referente ao primeiro guerreiro.
+W1/W2  Espera por combate, bloqueio temporário ou deslocamento anterior.
+M0/M1  Ordem enviada ao jogo ou chegada detectada.
+M2/M3  Falta de progresso ou território inacessível.
+Sem nenhuma mensagem, verifique o nome do arquivo e se o mapa certo está
+ativo. Para separar problemas de carregamento dos de controle, veja abaixo.
 
-Controles e limites
-• Shift + esquerdo em chão livre adiciona um ponto para cada combatente
-  selecionado, até 32 pendentes por unidade. O primeiro sai na próxima
-  atualização disponível. Se a unidade estiver se deslocando, o script espera.
-• O botão direito segue para o jogo intacto. O script descarta a rota dos
-  selecionados ao detectar esse botão, inclusive se o jogo recusar a ordem.
-• Esc cancela as etapas pendentes da seleção, mantendo o movimento já enviado.
-  Sem pendências, o jogo trata Esc normalmente.
-• Use o mapa principal. Evite minimapa, painéis e cliques sobre entidades.
-  Não há marcadores de rota. Os pontos de um grupo são iguais para todos.
-• Combate pode atrasar ou interromper a rota. Fuga, perda de controle,
-  destino inacessível ou falta de progresso podem encerrar a fila.
-• Sem ataque a alvo específico, exploração, reparo, construção ou multiplayer.
-  As rotas não são gravadas no save. O teste não exige acesso a arquivos ou rede.
-• Eventos de janela, seleção e posição do mouse usam recursos internos do
-  cliente vistos no script Attack Move Controls 0.2.0-mp1 de 강두
-  https://steamcommunity.com/sharedfiles/filedetails/?id=3815230101
-  A compatibilidade com a versão instalada precisa ser verificada no jogo.
+Teste opcional de carregamento
+Se não aparecer nem o aviso nem o histórico, use o conteúdo de TESTE-CARGA.txt
+como script.hx temporário do mesmo mapa. Rode uma partida nova. Esse teste
+só usa a API pública e exibe “CQ TESTE OK”. Ele não enfileira ordens.
+Depois reponha o arquivo da 0.2. Anote se apareceu o aviso, se o painel do
+mod contém “CQ TESTE OK” e qualquer erro do jogo.
 
-Se falhar
-Procure mensagens [CQ] no console de depuração do jogo. Se o mapa carregar,
-mas a unidade ignorar a fila, anote a versão do Northgard, se houve movimento
-até o primeiro ponto e se a seleção mudou ao clicar. Guarde a mensagem de
-erro completa, se aparecer. A validação do editor pode rejeitar campos
-internos. Não desative proteções do jogo.
-
-Verificação para desenvolvimento
-Na pasta extraída, com Node.js 22 ou superior, execute node test.cjs.
-É opcional. O teste aplica uma tradução simplificada para JavaScript ao
-subconjunto de sintaxe usado pelo script e simula objetos e eventos do jogo.
-Os 12 cenários verificam decisões de fila e entrada. O teste não valida o
-interpretador Haxe do Northgard, o mapa ou o comportamento do cliente real.
-
-Guia do editor
-https://northgard.net/map-editor/how-to-mod/
+Limites
+• Movimentação de combatentes, até 32 pontos pendentes por unidade.
+  Sem trabalhadores, exploração, ataque direcionado, reparo ou construção.
+• O clique direito continua nativo e limpa a rota da seleção. Esc descarta
+  os pontos pendentes, sem interromper o deslocamento já iniciado.
+• O minimapa não faz parte do teste. As rotas não persistem ao recarregar.
+• O código usa objetos internos do cliente, sujeitos a mudança. Referência
+  para os controles: Attack Move Controls 0.2.0-mp1, de 강두, Workshop 3815230101.
+• node test.cjs (Node 22+) executa simulações de entrada e movimento por
+  tradução parcial do script para JavaScript. Elas não cobrem o interpretador
+  Haxe do jogo, o mapa, o cliente real nem a exibição da interface.
