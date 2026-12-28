@@ -1,0 +1,60 @@
+COMMAND QUEUE SP   /   0.1 experimental   /   Northgard para Windows, 64 bits
+
+Objetivo
+Testar rotas de combatentes em uma partida local nova. O arquivo do jogo está
+em CommandQueueSP/script.hx. Não é necessário instalar o AttackMove.
+O pacote não contém mapa e não altera as partidas normais do jogo.
+
+Instalação
+1. No editor do Northgard, crie e salve um mapa de teste novo com o nome
+   CommandQueueSP. Use um mapa em que seja possível recrutar guerreiros.
+2. Na Steam, abra as propriedades do Northgard, Arquivos instalados, Explorar.
+   Abra mods e a pasta do mapa que acabou de criar. Confira se há um map.dat.
+3. Extraia deste ZIP somente o arquivo script.hx para essa pasta, ao lado do
+   map.dat. Não substitua um script seu. Não altere a pasta do Workshop.
+4. Em Nova partida para um jogador, carregue esse mod local. Use apenas esse
+   mod no teste. Para remover, feche a partida e retire o script da pasta.
+
+Primeiro teste
+Selecione um guerreiro parado. Em terreno vazio, acessível e sem inimigos,
+segure Shift e clique com o botão esquerdo em três pontos bem separados.
+Desenhe um triângulo para distinguir o trajeto da ida direta ao último ponto.
+Solte Shift e mude a seleção. O guerreiro deve completar os três trechos.
+Depois teste uma ordem comum com o botão direito e acrescente mais dois
+pontos com Shift + esquerdo durante o deslocamento inicial.
+
+Controles e limites
+• Shift + esquerdo em chão livre adiciona um ponto para cada combatente
+  selecionado, até 32 pendentes por unidade. O primeiro sai na próxima
+  atualização disponível. Se a unidade estiver se deslocando, o script espera.
+• O botão direito segue para o jogo intacto. O script descarta a rota dos
+  selecionados ao detectar esse botão, inclusive se o jogo recusar a ordem.
+• Esc cancela as etapas pendentes da seleção, mantendo o movimento já enviado.
+  Sem pendências, o jogo trata Esc normalmente.
+• Use o mapa principal. Evite minimapa, painéis e cliques sobre entidades.
+  Não há marcadores de rota. Os pontos de um grupo são iguais para todos.
+• Combate pode atrasar ou interromper a rota. Fuga, perda de controle,
+  destino inacessível ou falta de progresso podem encerrar a fila.
+• Sem ataque a alvo específico, exploração, reparo, construção ou multiplayer.
+  As rotas não são gravadas no save. O teste não exige acesso a arquivos ou rede.
+• Eventos de janela, seleção e posição do mouse usam recursos internos do
+  cliente vistos no script Attack Move Controls 0.2.0-mp1 de 강두
+  https://steamcommunity.com/sharedfiles/filedetails/?id=3815230101
+  A compatibilidade com a versão instalada precisa ser verificada no jogo.
+
+Se falhar
+Procure mensagens [CQ] no console de depuração do jogo. Se o mapa carregar,
+mas a unidade ignorar a fila, anote a versão do Northgard, se houve movimento
+até o primeiro ponto e se a seleção mudou ao clicar. Guarde a mensagem de
+erro completa, se aparecer. A validação do editor pode rejeitar campos
+internos. Não desative proteções do jogo.
+
+Verificação para desenvolvimento
+Na pasta extraída, com Node.js 22 ou superior, execute node test.cjs.
+É opcional. O teste aplica uma tradução simplificada para JavaScript ao
+subconjunto de sintaxe usado pelo script e simula objetos e eventos do jogo.
+Os 12 cenários verificam decisões de fila e entrada. O teste não valida o
+interpretador Haxe do Northgard, o mapa ou o comportamento do cliente real.
+
+Guia do editor
+https://northgard.net/map-editor/how-to-mod/
