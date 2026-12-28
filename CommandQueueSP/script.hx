@@ -1,6 +1,6 @@
-// CommandQueueSP 0.2 - experimento local para Northgard, cliente de 64 bits.
+// CommandQueueSP 0.3 - experimento local para Northgard, cliente de 64 bits.
 // Adaptador inspirado nos pontos de integracao vistos em Attack Move Controls
-// 0.2.0-mp1 (강두, Workshop 3815230101). Fila independente por combatente.
+// 0.2.0-mp1 (강두, Workshop 3815230101). Ordens sincronizadas por selecao.
 // Usa membros internos sujeitos a mudanca. Sem RPC, arquivos ou dados externos.
 var cqGame:Dynamic = null;
 var cqWin:Dynamic = null;
@@ -15,6 +15,7 @@ var cqLeft:Bool = false;
 var cqEscape:Bool = false;
 var cqShift:Bool = false;
 var cqStatus:Array<String> = [];
+var cqHUnit:Dynamic = null;
 var cqBase:Dynamic = null;
 var cqReady:Bool = false;
 var cqStep:String = "init";
@@ -29,13 +30,13 @@ var cqLast:Float = 0.0;
 @sync function cqRecord(message:String) {
     cqStatus.push(message);
     if (cqStatus.length > 9) cqStatus.shift();
-    try { state.scriptDesc = "Command Queue 0.2\n" + cqStatus.join("\n"); } catch (ignored:Dynamic) {}
-    try { debug("[CQ 0.2] " + message); } catch (ignored:Dynamic) {}
+    try { state.scriptDesc = "Command Queue 0.3\n" + cqStatus.join("\n"); } catch (ignored:Dynamic) {}
+    try { debug("[CQ 0.3] " + message); } catch (ignored:Dynamic) {}
 }
 
 @sync function cqMsg(message:String) {
     cqRecord(message);
-    try { me().genericNotify("CQ 0.2 | " + message); } catch (ignored:Dynamic) {}
+    try { me().genericNotify("CQ 0.3 | " + message); } catch (ignored:Dynamic) {}
 }
 
 @sync function cqDispose() {
@@ -82,95 +83,235 @@ var cqLast:Float = 0.0;
     return picked;
 }
 
-// Esquece apenas as etapas do mod. O movimento ja entregue ao jogo continua.
+// Uma entrada por clique, com a selecao capturada naquele instante.
+// Ordens disjuntas avancam em paralelo. Ordens com membros comuns mantem FIFO.
 @sync function cqForget(picked:Array<Dynamic>):Bool {
     var keep:Array<Dynamic> = [];
     var changed = false;
-    for (route in cqRoutes) {
-        if (picked.indexOf(route.unit) < 0) keep.push(route);
-        else {
-            var rest:Array<Dynamic> = route.rest;
-            if (rest.length > 0) changed = true;
+    for (order in cqRoutes) {
+        var group:Array<Dynamic> = order.units;
+        var rest:Array<Dynamic> = [];
+        for (u in group) {
+            if (picked.indexOf(u) < 0) rest.push(u);
+            else if (!order.active || order.healing) changed = true;
         }
+        order.units = rest;
+        if (rest.length > 0) keep.push(order);
     }
     cqRoutes = keep;
     return changed;
 }
 
-@sync function cqAppend(unit:Dynamic, dest:Dynamic):Bool {
-    var route:Dynamic = null;
-    for (entry in cqRoutes) {
-        if (entry.unit == unit) route = entry;
-    }
-    if (route == null) {
-        route = {unit:unit, active:null, rest:[], issued:0, waiting:false, sent:0.0, since:0.0, best:1000000000.0};
-        cqRoutes.push(route);
-    }
-    var todo:Array<Dynamic> = route.rest;
-    if (todo.length >= 32) return false;
-    todo.push(dest);
-    return true;
+@sync function cqHome(z:Dynamic):Bool {
+    return z != null && z.owner == (cqGame.state:Dynamic).me;
 }
 
-// Retorna true enquanto esta rota ainda precisa de acompanhamento.
-@sync function cqAdvance(route:Dynamic, now:Float):Bool {
-    var u:Dynamic = route.unit;
-    if (!cqMine(u)) { cqMsg("U2 | Unidade indisponivel."); return false; }
-    var job:Dynamic = u.job;
-    var kind = "" + job.kind;
-    if (kind == "Flee" || u.assignTo != null) {
-        cqMsg("U3 | Rota cancelada. Fuga ou nova tarefa.");
-        return false;
+// hitLife e dano acumulado, nao a porcentagem de vida restante.
+// Se o cliente nao expuser a vida, nao liberar uma ordem por engano.
+@sync function cqFull(u:Dynamic):Bool {
+    var dmg:Dynamic = u.hitLife;
+    if (dmg != null) return dmg == 0;
+    var hp:Dynamic = u.life;
+    var cap:Dynamic = u.maxLife;
+    if (hp == null || cap == null) {
+        try {
+            hp = cqCall(u, "get_life", []);
+            cap = cqCall(u, "get_maxLife", []);
+        } catch (ignored:Dynamic) { return false; }
     }
-    var dest:Dynamic = route.active;
-    if (job.lock || kind == "Fight" || kind == "AttackBuilding") {
-        if (!route.waiting) cqRecord("W1 | Aguardando " + kind);
-        route.waiting = true;
-        route.since = now;
-        return true;
-    }
-    // goingTo pode continuar preenchido depois que a unidade parou.
-    var idle = kind == "Stop" || kind == "Wait" || kind == "Orient" || kind == "Patrol";
-    var moving = kind == "Moving" || (!idle && u.goingTo != null);
-    if (dest == null && moving) {
-        if (!route.waiting) cqRecord("W2 | Movimento anterior em curso.");
-        route.waiting = true;
-        return true;
-    }
-    route.waiting = false;
-    if (dest != null) {
-        var dx:Float = (u.x:Float) - (dest.x:Float);
-        var dy:Float = (u.y:Float) - (dest.y:Float);
-        var d2 = dx * dx + dy * dy;
-        var reached = u.zone == dest.zone && (d2 <= 2.25 || (!moving && d2 <= 9.0 && now - route.sent >= 0.6));
-        if (!reached) {
-            if (d2 + 0.01 < route.best) { route.best = d2; route.since = now; }
-            if (now - route.since > 45.0 || (!moving && now - route.since > 3.0)) {
-                cqMsg("M2 | Travou no ponto " + route.issued + " (" + kind + ").");
-                return false;
-            }
-            return true;
-        }
-        cqRecord("M1 | Chegou ao ponto " + route.issued);
-        route.active = null;
-    }
-    var todo:Array<Dynamic> = route.rest;
-    if (todo.length == 0) return false;
+    return hp != null && cap != null && cap > 0 && hp >= cap;
+}
 
-    var next:Dynamic = todo.shift();
-    if (u.zone != next.zone && !cqCall(u.path, "canGoTo", [(next.zone:Dynamic), null, null])) {
-        cqMsg("M3 | Zona inacessivel. Rota cancelada.");
-        return false;
+@sync function cqMoving(u:Dynamic):Bool {
+    var kind = "" + (u.job:Dynamic).kind;
+    if (kind == "Moving") return true;
+    if (kind == "Stop" || kind == "Wait" || kind == "Orient" || kind == "Patrol") return false;
+    return u.goingTo != null;
+}
+
+@sync function cqCombat(u:Dynamic):Bool {
+    var kind = "" + (u.job:Dynamic).kind;
+    return kind == "Fight" || kind == "AttackBuilding";
+}
+
+@sync function cqAppend(squad:Array<Dynamic>, z:Dynamic, x:Float, y:Float, enemy:Dynamic, nativeMove:Bool):Int {
+    var step = 1;
+    var outside = false;
+    for (u in squad) {
+        var pending = 0;
+        var prior = false;
+        for (old in cqRoutes) {
+            var members:Array<Dynamic> = old.units;
+            if (members.indexOf(u) < 0) continue;
+            prior = true;
+            if (!old.active) pending++;
+            if (old.step >= step) step = old.step + 1;
+        }
+        if (pending >= 32) return 0;
+        if (!prior && !cqHome(u.zone) && cqMoving(u)) outside = true;
     }
-    var position:Dynamic = {x:next.x, y:next.y};
-    cqCall(u, "moveToZone", [(next.zone:Dynamic), true, position, null]);
-    route.issued = route.issued + 1;
-    cqRecord("M0 | Ordem " + route.issued + " enviada. Restam " + todo.length);
-    route.active = next;
-    route.sent = now;
-    route.since = now;
-    route.best = 1000000000.0;
-    return true;
+    var now:Float = (cqGame.state:Dynamic).time;
+    var order:Dynamic = {units:squad, zone:z, x:x, y:y, enemy:enemy, step:step, active:nativeMove,
+        observed:nativeMove, heal:nativeMove, healing:false, outside:outside, waitCode:"",
+        sent:now, progress:[]};
+    cqRoutes.push(order);
+    return step;
+}
+
+@sync function cqWait(o:Dynamic, code:String) {
+    if (o.waitCode != code) { o.waitCode = code; cqRecord(code); }
+}
+
+// Resultado de cqRun: 0 termine, 1 attendre, 2 annuler la suite.
+@sync function cqRecover(o:Dynamic):Int {
+    var group:Array<Dynamic> = o.units;
+    var hurt = 0;
+    for (u in group) {
+        if (!cqHome(u.zone)) {
+            cqMsg("H3 | Territorio perdido. Fila cancelada.");
+            return 2;
+        }
+        if (!cqFull(u)) hurt++;
+    }
+    if (hurt > 0) {
+        if (!o.healing) cqMsg("H1 | Aguardando cura do grupo.");
+        o.healing = true;
+        cqWait(o, "H1 | Sem vida cheia: " + hurt + "/" + group.length);
+        return 1;
+    }
+    if (o.healing) cqMsg("H2 | Grupo com vida cheia.");
+    return 0;
+}
+
+@sync function cqCanAttack(u:Dynamic, target:Dynamic):Bool {
+    return cqHUnit != null && target != null && !cqCall(target, "isRemoved", [])
+        && target.zone != null && cqCall(cqHUnit, "canAttack", [(u:Dynamic), target]);
+}
+
+// Valida o grupo inteiro antes de despachar. Nao espera a animacao de
+// um combatente para enviar o mesmo comando aos demais.
+@sync function cqDispatch(o:Dynamic, now:Float):Int {
+    var group:Array<Dynamic> = o.units;
+    if (o.enemy != null) {
+        if (cqCall(o.enemy, "isRemoved", []) || o.enemy.zone == null) {
+            cqRecord("A1 | Alvo desapareceu. Pulando ataque.");
+            return 0;
+        }
+        o.zone = o.enemy.zone;
+    }
+    var home = o.enemy == null && cqHome(o.zone);
+    var returning = false;
+    var nativeBusy = false;
+    var blocked = false;
+    for (u in group) {
+        var away = !cqHome(u.zone);
+        if (home && away) returning = true;
+        if (cqMoving(u) && !cqCombat(u)) {
+            nativeBusy = true;
+            if (away) o.outside = true;
+        }
+        if ((u.job:Dynamic).lock || (cqCombat(u) && !(home && away))) blocked = true;
+    }
+    if (blocked) { cqWait(o, "W1 | Aguardando combate ou desbloqueio."); return 1; }
+    if (nativeBusy) { cqWait(o, "W2 | Movimento anterior em curso."); return 1; }
+    if (o.outside) {
+        var atHome = true;
+        for (u in group) { if (!cqHome(u.zone)) atHome = false; }
+        if (atHome) {
+            var gate = cqRecover(o);
+            if (gate != 0) return gate;
+        }
+        o.outside = false;
+        o.healing = false;
+    }
+    for (u in group) {
+        if (o.enemy != null && !cqCanAttack(u, o.enemy)) {
+            cqMsg("A2 | Alvo invalido para o grupo. Fila cancelada.");
+            return 2;
+        }
+        if (u.zone != o.zone && !cqCall(u.path, "canGoTo", [(o.zone:Dynamic), null, null])) {
+            cqMsg("M3 | Caminho bloqueado para o grupo.");
+            return 2;
+        }
+    }
+    var progress:Array<Dynamic> = [];
+    for (u in group) {
+        if (o.enemy == null) {
+            var point:Dynamic = {x:o.x, y:o.y};
+            cqCall(u, "moveToZone", [(o.zone:Dynamic), true, point, null]);
+        } else {
+            cqCall(u, "moveToZone", [(o.zone:Dynamic), true, null, o.enemy]);
+        }
+        progress.push({unit:u, best:1000000000.0, since:now, arrived:false});
+    }
+    o.progress = progress;
+    o.sent = now;
+    o.active = true;
+    o.heal = returning;
+    cqRecord("M0 | Ordem " + o.step + " enviada. Grupo: " + group.length);
+    return 1;
+}
+
+@sync function cqRun(o:Dynamic, now:Float):Int {
+    var group:Array<Dynamic> = o.units;
+    for (u in group) {
+        if (u.assignTo != null || ("" + (u.job:Dynamic).kind) == "Flee") {
+            cqMsg("U3 | Fuga ou nova tarefa. Fila cancelada.");
+            return 2;
+        }
+    }
+    if (!o.active) return cqDispatch(o, now);
+    if (o.enemy != null) {
+        if (cqCall(o.enemy, "isRemoved", []) || o.enemy.zone == null) return 0;
+        for (u in group) {
+            if (!cqCanAttack(u, o.enemy)) return 0;
+        }
+        for (u in group) {
+            if (cqMoving(u) || cqCombat(u) || (u.job:Dynamic).lock) { o.sent = now; return 1; }
+        }
+        if (now - o.sent > 5.0) { cqMsg("A3 | Ataque interrompido."); return 2; }
+        return 1;
+    }
+    if (o.heal && !cqHome(o.zone)) { cqMsg("H3 | Destino perdido. Fila cancelada."); return 2; }
+    var waiting = false;
+    var progress:Array<Dynamic> = o.progress;
+    for (u in group) {
+        var busy = (u.job:Dynamic).lock || cqCombat(u);
+        if (o.observed) {
+            if (busy || cqMoving(u)) { waiting = true; o.sent = now; }
+            else if (u.zone != o.zone) {
+                if (now - o.sent > 2.0) { cqRecord("W3 | Retorno manual nao confirmado."); return 2; }
+                waiting = true;
+            }
+            continue;
+        }
+        var p:Dynamic = null;
+        for (track in progress) { if (track.unit == u) p = track; }
+        if (p == null) return 2;
+        if (busy) { p.since = now; waiting = true; continue; }
+        if (p.arrived && u.zone == o.zone) continue;
+        var dx:Float = (u.x:Float) - (o.x:Float);
+        var dy:Float = (u.y:Float) - (o.y:Float);
+        var d2 = dx * dx + dy * dy;
+        var moving = cqMoving(u);
+        if (u.zone == o.zone && (d2 <= 2.25 || (!moving && d2 <= 9.0 && now - o.sent >= 0.6))) {
+            p.arrived = true;
+            continue;
+        }
+        if (d2 + 0.01 < p.best) { p.best = d2; p.since = now; }
+        if (now - p.since > 45.0 || (!moving && now - p.since > 3.0)) {
+            cqMsg("M2 | Grupo bloqueado no ponto " + o.step);
+            return 2;
+        }
+        waiting = true;
+    }
+    if (waiting) return 1;
+    if (o.heal) {
+        var gate = cqRecover(o);
+        if (gate != 0) return gate;
+    }
+    cqRecord("M1 | Grupo chegou ao ponto " + o.step);
+    return 0;
 }
 
 @sync function cqTick(dt:Float):Bool {
@@ -179,17 +320,47 @@ var cqLast:Float = 0.0;
         var now:Float = (cqGame.state:Dynamic).time;
         if (!cqReady) {
             cqReady = true;
-            cqMsg("Pronto | Shift + clique esquerdo no chao");
+            cqMsg("Pronto | Shift + clique esquerdo no chao ou inimigo");
         }
         if (now < cqLast) { cqRoutes = []; cqLast = now; }
         if (now - cqLast < 0.1 || cqRoutes.length == 0) return false;
         cqLast = now;
-        var remaining:Array<Dynamic> = [];
-        for (r in cqRoutes) {
-            try { if (cqAdvance(r, now)) remaining.push(r); }
-            catch (err:Dynamic) { cqMsg("Rota descartada: " + err); }
+        var kept:Array<Dynamic> = [];
+        var reserved:Array<Dynamic> = [];
+        var failed:Array<Dynamic> = [];
+        for (o in cqRoutes) {
+            var group:Array<Dynamic> = o.units;
+            var live:Array<Dynamic> = [];
+            var locked = false;
+            var stop = false;
+            var result = 2;
+            try {
+                for (u in group) {
+                    if (cqCall(u, "isRemoved", []) || u.owner != (cqGame.state:Dynamic).me) continue;
+                    if (failed.indexOf(u) >= 0) stop = true;
+                    if (reserved.indexOf(u) >= 0) locked = true;
+                    live.push(u);
+                }
+                o.units = live;
+                if (live.length == 0) continue;
+                if (!stop) {
+                    result = 1;
+                    if (!locked) {
+                        var available = true;
+                        for (u in live) { if (!cqMine(u)) available = false; }
+                        if (available) result = cqRun(o, now);
+                        else cqWait(o, "U2 | Aguardando controle do grupo.");
+                    }
+                }
+            } catch (err:Dynamic) { result = 2; cqMsg("Rota descartada: " + err); }
+            if (result == 1) {
+                kept.push(o);
+                for (u in live) { if (reserved.indexOf(u) < 0) reserved.push(u); }
+            } else if (result == 2) {
+                for (u in group) { if (failed.indexOf(u) < 0) failed.push(u); }
+            }
         }
-        cqRoutes = remaining;
+        cqRoutes = kept;
         return false;
     } catch (err:Dynamic) { cqMsg("Atualizacao desativada: " + err); cqDispose(); return true; }
 }
@@ -250,7 +421,18 @@ var cqLast:Float = 0.0;
         }
         if (e.button == 1) {
             // Nunca bloquear, reenviar nem alterar o evento do botao direito.
-            if (cqRoutes.length > 0) cqForget(cqSelection());
+            var manual = cqSelection();
+            if (cqRoutes.length > 0) cqForget(manual);
+            // Segue o retorno manual sem reenviar nem consumir o clique.
+            var away = false;
+            for (u in manual) { if (!cqHome(u.zone)) away = true; }
+            if (away && !cqPanel(e)) {
+                var pos:Dynamic = cqCall(cqGame, "getMousePicker", [(null:Dynamic), null]);
+                if (pos != null) {
+                    var z:Dynamic = cqCall(cqGame.world, "getZone", [(pos.x:Dynamic), pos.y, true, true, false]);
+                    if (cqHome(z)) cqAppend(manual, z, pos.x, pos.y, null, true);
+                }
+            }
             if (cqShift || cqCall(cqKeys, "isDown", [(16:Dynamic)])) cqMsg("K2 | Use Shift + esquerdo. Direito da ordem normal.");
             return;
         }
@@ -258,36 +440,30 @@ var cqLast:Float = 0.0;
         if (!cqShift && !cqCall(cqKeys, "isDown", [(16:Dynamic)])) return;
         if (cqCall(cqKeys, "isDown", [(17:Dynamic)]) || cqCall(cqKeys, "isDown", [(18:Dynamic)])) return;
         if (cqPanel(e)) { cqRecord("I1 | Clique no painel ou minimapa."); return; }
-        // currentOver pode ser decoracao. Somente entidades jogaveis ficam com o clique.
-        if (ui.currentOver != null && cqCall(cqStd, "isOfType", [(ui.currentOver:Dynamic), cqBase])) {
-            cqMsg("I2 | Clique no chao livre.");
-            return;
-        }
         var squad = cqSelection();
         if (squad.length == 0) { cqMsg("U1 | Selecione um guerreiro seu."); return; }
-        var point:Dynamic = cqCall(cqGame, "getMousePicker", [(null:Dynamic), null]);
-        if (point == null) { cqMsg("P1 | Sem terreno sob o cursor."); return; }
-        var zone:Dynamic = cqCall(cqGame.world, "getZone", [(point.x:Dynamic), point.y, true, true, false]);
-        if (zone == null) { cqMsg("P2 | Territorio nao identificado."); return; }
-
-        var target:Dynamic = {zone:zone, x:point.x, y:point.y};
-        var n = 0;
-        for (fighter in squad) {
-            if (cqAppend(fighter, target)) n++;
+        var hovered:Dynamic = ui.currentOver;
+        var step = 0;
+        var attack = hovered != null && cqCall(cqStd, "isOfType", [(hovered:Dynamic), cqBase]);
+        if (attack) {
+            if (!cqCall(cqStd, "isOfType", [(hovered:Dynamic), cqType]) || hovered.owner == (cqGame.state:Dynamic).me) {
+                cqRecord("I2 | Aliado ou edificio. Clique preservado."); return;
+            }
+            for (u in squad) {
+                if (!cqCanAttack(u, hovered)) { cqMsg("A2 | Alvo nao atacavel."); return; }
+            }
+            step = cqAppend(squad, hovered.zone, 0.0, 0.0, hovered, false);
+        } else {
+            var point:Dynamic = cqCall(cqGame, "getMousePicker", [(null:Dynamic), null]);
+            if (point == null) { cqMsg("P1 | Sem terreno sob o cursor."); return; }
+            var zone:Dynamic = cqCall(cqGame.world, "getZone", [(point.x:Dynamic), point.y, true, true, false]);
+            if (zone == null) { cqMsg("P2 | Territorio nao identificado."); return; }
+            step = cqAppend(squad, zone, point.x, point.y, null, false);
         }
         cqLeft = true;
         cqClaim(e);
-        if (n == 0) cqMsg("Fila cheia.");
-        else {
-            var leg = 0;
-            for (r in cqRoutes) {
-                if (r.unit == squad[0]) {
-                    var pending:Array<Dynamic> = r.rest;
-                    leg = r.issued + pending.length;
-                }
-            }
-            cqMsg("Ponto " + leg + " | Unidades: " + n);
-        }
+        if (step == 0) cqMsg("Fila cheia.");
+        else cqMsg((attack ? "Ataque " : "Ponto ") + step + " | Unidades: " + squad.length);
     } catch (err:Dynamic) { cqMsg("Entrada desativada: " + err); cqDispose(); }
 }
 
@@ -307,6 +483,8 @@ var cqLast:Float = 0.0;
         cqStd = cqCall(interpreter, "resolveType", [("Std":Dynamic)]);
         cqType = cqCall(interpreter, "resolveType", [("ent.Unit":Dynamic)]);
         cqBase = cqCall(interpreter, "resolveType", [("ent.BaseUnit":Dynamic)]);
+        try { cqHUnit = cqCall(interpreter, "resolveType", [("HUnit":Dynamic)]); }
+        catch (ignored:Dynamic) { cqHUnit = null; }
         var typeApi:Dynamic = cqCall(interpreter, "resolveType", [("Type":Dynamic)]);
         var eventKinds:Dynamic = cqCall(interpreter, "resolveType", [("hxd.EventKind":Dynamic)]);
         cqMotion = cqCall(typeApi, "createEnum", [(eventKinds:Dynamic), "EMove", []]);

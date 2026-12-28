@@ -14,7 +14,7 @@ function test(name,run){
  const messages=[],logs=[], listeners=[], keys=new Set([16]), me={genericNotify:t=>messages.push(t)}, a={}, b={}, c={};
  const win={eventTargets:listeners,removeEventTarget(f){listeners.splice(listeners.indexOf(f),1)},get_mouseX:()=>10,get_mouseY:()=>20};
  const ui={chatIsActive:()=>false,consoleIsActive:()=>false};
- const types={Reflect:{field:(o,k)=>o[k], callMethod:(o,f,a)=>f.apply(o,a)},
+ const types={HUnit:{canAttack:(u,t)=>t.owner!==me&&!t.dead&&!t.friendly&&!u.noAttack},Reflect:{field:(o,k)=>o[k], callMethod:(o,f,a)=>f.apply(o,a)},
    'hxd.Key':{isDown:key=>keys.has(key)}, 'ent.Unit':'unit', 'ent.BaseUnit':'base', Std:{isOfType:(u,t)=>u.type===t||(t==='base'&&u.type==='unit')},
    'hxd.EventKind':{}, Type:{createEnum:(type,name)=>name}};
  const game={sevents:{window:win},script:{interp:{resolveType:k=>types[k]}},ui,
@@ -23,9 +23,9 @@ function test(name,run){
  const state=game.state={game,me,time:0};
  const ctx=vm.createContext({state,me:()=>me,debug:s=>logs.push(s),isHost:()=>!game.client});
  js.runInContext(ctx);
- function unit(){return {type:'unit',owner:me,zone:a,x:0,y:0,job:{kind:'Stop'},path:{canGoTo:z=>z!==game.block},
+ function unit(){return {type:'unit',owner:me,zone:a,hitLife:0,x:0,y:0,job:{kind:'Stop'},path:{canGoTo:z=>z!==game.block},
    isRemoved(){return !!this.dead},get_isFighter(){return !this.worker},canControl(){return true},orders:[],
-   moveToZone(z,canAttack,p,t){this.orders.push([z,p.x]);this.job.kind='Moving'},
+   moveToZone(z,canAttack,p,t){this.orders.push([z,t||p.x]);this.job.kind=t?'Fight':'Moving'},
    arrive(z,x){this.x=x;this.zone=z;this.job.kind='Stop'}}}
  const u=unit(),v=unit();ui.currentSel=u;
  const event=e=>{listeners[0](e);return e};
@@ -34,7 +34,7 @@ function test(name,run){
  const start=()=>ctx.init();
  const right=()=>{const e={kind:'EPush',button:1,relX:3,relY:2};assert.deepEqual(event({...e}),e)};
  const esc=()=>event({kind:'EKeyDown',keyCode:27}).cancel;
- run({game,ui,u,v,a,b,c,keys,ctx,click,tick,start,right,esc,event,listeners,logs,messages,state});
+ run({game,ui,unit,u,v,a,b,c,keys,ctx,click,tick,start,right,esc,event,listeners,logs,messages,state});
  assert(!logs.some(s=>/desativada|Falha|descartada/.test(s)),logs.join());count++;console.log('ok',name);
 }
 test('FIFO, including same zone and deselection',({start,click,tick,u,a,b,c,ui,ctx})=>{
@@ -90,5 +90,103 @@ test('unsupported selection reports U1',({start,u,messages,click,a})=>{
 });
 test('normal native movement still waits',({start,click,tick,u,a,b})=>{
  start();u.job.kind='Moving';u.goingTo={};click(b,7);tick();assert(!u.orders.length);u.arrive(a,2);tick();assert.equal(u.orders.length,1)
+});
+// 0.3: a e zona externa, b e nossa base, c e outro territorio.
+function pair(t) {
+ const {ui,u,v,b,state,start}=t;
+ b.owner=state.me;
+ ui.currentSel={group:[u,v]};
+ start();
+}
+function enemy(t) {
+ const target=t.unit();target.owner={};target.zone=t.c;
+ return target;
+}
+function attack(t,target) {
+ t.ui.currentOver=target;
+ const claimed=t.click(target.zone,40);
+ t.ui.currentOver=null;return claimed;
+}
+test('no one advances while a survivor is hurt, including after deselection',t=>{
+ pair(t);const {ui,u,v,b,c,click,tick,messages}=t;u.hitLife=2;v.hitLife=1;
+ click(b,10);click(c,20);ui.currentSel=null;tick();u.arrive(b,10);u.hitLife=0;tick();
+ v.arrive(b,10);tick();tick(120);assert.equal(u.orders.length,1);assert.equal(v.orders.length,1);
+ assert.equal(messages.filter(m=>m.includes('H1')).length,1);
+ v.hitLife=0;tick();assert.deepEqual(u.orders,[[b,10],[c,20]]);assert.deepEqual(v.orders,u.orders);
+ assert.equal(messages.filter(m=>m.includes('H2')).length,1)
+});
+test('healing is rechecked for ALL each tick',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;click(b,10);click(c,25);tick();
+ u.arrive(b,10);v.arrive(b,10);v.hitLife=2;tick();
+ u.hitLife=0.001;v.hitLife=0;tick();assert.equal(v.orders.length,1);
+ u.hitLife=0;tick();assert.equal(v.orders.length,2);assert.equal(u.orders.length,2)
+});
+test('wounded units can walk within home territory',t=>{
+ pair(t);const {u,v,b,c,click,tick,state}=t;u.zone=b;v.zone=b;v.hitLife=1;c.owner=state.me;
+ click(b,10);click(c,30);tick();u.arrive(b,10);v.arrive(b,10);tick();assert.equal(v.orders.length,2)
+});
+test('healthy unit waits for the last arrival even far from home',t=>{
+ pair(t);const {u,v,a,c,click,tick}=t;click(a,10);click(c,20);tick();v.hitLife=1;u.arrive(a,10);tick();
+ assert.equal(u.orders.length,1);v.arrive(a,10);tick();assert.equal(v.orders.length,2);assert.equal(u.orders.length,2)
+});
+test('mixed selection requires healing even for member already inside',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;v.zone=b;v.hitLife=1;click(b,10);click(c,20);tick();
+ u.arrive(b,10);v.arrive(b,10);tick();assert.equal(u.orders.length,1);v.hitLife=0;tick();assert.equal(u.orders.length,2)
+});
+test('one surviving fighter is enough, dead unit is removed',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;click(b,10);click(c,20);tick();u.arrive(b,10);
+ v.hitLife=1;v.arrive(b,10);tick();v.dead=true;tick();assert.equal(u.orders.length,2);assert.equal(v.orders.length,1)
+});
+test('another group advances in parallel during a long recovery',t=>{
+ pair(t);const {u,v,b,c,click,tick,ui,unit}=t;click(b,10);click(c,20);tick();u.arrive(b,10);v.arrive(b,10);
+ u.hitLife=1;const w=unit();ui.currentSel=w;click(c,35);tick();assert.equal(w.orders.length,1);assert.equal(v.orders.length,1)
+});
+test('manual return is not replayed, next queued order waits',t=>{
+ pair(t);const {u,v,b,c,game,right,click,tick}=t;
+ game.zone=b;game.point={x:10,y:0};right();u.job.kind=v.job.kind='Moving';click(c,35);tick();
+ v.hitLife=1;v.arrive(b,10);u.arrive(b,10);tick();assert.equal(u.orders.length,0);
+ v.hitLife=0;tick();assert.deepEqual(u.orders,[[c,35]]);assert.deepEqual(v.orders,u.orders)
+});
+test('the next command can be added after arrival during healing',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;click(b,10);tick();v.hitLife=1;
+ u.arrive(b,10);v.arrive(b,10);tick();click(c,35);tick();assert.equal(u.orders.length,1);v.hitLife=0;tick();assert.equal(u.orders.length,2)
+});
+test('attack starts together after healing and waits for target removal',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;const foe=enemy(t);click(b,10);assert(attack(t,foe));click(c,60);tick();
+ u.hitLife=4;u.arrive(b,10);v.arrive(b,10);tick();assert.equal(v.orders.length,1);
+ u.hitLife=0;tick();assert.deepEqual(u.orders[1],[c,foe]);assert.deepEqual(v.orders[1],[c,foe]);
+ tick();assert.equal(v.orders.length,2);foe.dead=true;u.arrive(c,40);v.arrive(c,40);tick();assert.equal(v.orders.length,3);assert.equal(u.orders.length,3)
+});
+test('target lost during healing is skipped by both',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;const foe=enemy(t);click(b,10);attack(t,foe);click(c,60);tick();
+ u.hitLife=4;u.arrive(b,10);v.arrive(b,10);tick();foe.dead=true;u.hitLife=0;tick();
+ assert.deepEqual(u.orders,[[b,10],[c,60]]);assert.deepEqual(v.orders,u.orders)
+});
+test('one blocked member prevents split departure',t=>{
+ pair(t);const {u,v,b,c,click,tick,ctx}=t;v.path.canGoTo=()=>false;click(b,10);click(c,20);tick();
+ assert.equal(u.orders.length,0);assert.equal(v.orders.length,0);assert.equal(ctx.routes(),0)
+});
+test('complete healing required with alternate life getters',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;delete v.hitLife;v.life=6;v.maxLife=7;
+ click(b,10);click(c,20);tick();u.arrive(b,10);v.arrive(b,10);tick();assert.equal(u.orders.length,1);v.life=7;tick();assert.equal(u.orders.length,2)
+});
+test('Esc prevents automatic restart after recovery',t=>{
+ pair(t);const {u,v,b,c,click,tick,esc}=t;v.hitLife=1;click(b,10);click(c,20);tick();
+ u.arrive(b,10);v.arrive(b,10);tick();assert(esc());v.hitLife=0;tick();assert.equal(u.orders.length,1);assert.equal(v.orders.length,1)
+});
+test('territory lost during recovery cancels queued departure',t=>{
+ pair(t);const {u,v,b,c,click,tick,ctx}=t;u.hitLife=1;click(b,10);click(c,20);tick();
+ u.arrive(b,10);v.arrive(b,10);tick();b.owner=null;tick();assert.equal(ctx.routes(),0);assert.equal(v.orders.length,1)
+});
+test('temporarily uncontrollable member keeps group together',t=>{
+ pair(t);const {u,v,b,c,click,tick}=t;click(b,10);click(c,20);tick();v.canControl=()=>false;
+ u.arrive(b,10);v.arrive(b,10);tick();assert.equal(u.orders.length,1);v.canControl=()=>true;tick();assert.equal(u.orders.length,2)
+});
+test('a retreat while engaged can start immediately when unlocked',t=>{
+ pair(t);const {u,v,b,click,tick}=t;u.job.kind='Fight';click(b,10);tick();assert.equal(u.orders.length,1);assert.equal(v.orders.length,1)
+});
+test('no partial queue if just one member is at capacity',t=>{
+ pair(t);const {ui,u,v,b,click,tick}=t;ui.currentSel=u;for(let i=1;i<=32;i++)click(b,5*i);
+ ui.currentSel={group:[u,v]};click(b,400);tick();assert.equal(u.orders.length,1);assert.equal(v.orders.length,0)
 });
 console.log(count+' simulated tests passed');
