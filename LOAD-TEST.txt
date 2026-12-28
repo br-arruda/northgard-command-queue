@@ -1,0 +1,4 @@
+function init() {
+    state.scriptDesc = "CQ LOAD TEST OK";
+    me().genericNotify("CQ LOAD TEST OK");
+}

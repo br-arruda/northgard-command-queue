@@ -35,7 +35,7 @@ function test(name,run){
  const right=()=>{const e={kind:'EPush',button:1,relX:3,relY:2};assert.deepEqual(event({...e}),e)};
  const esc=()=>event({kind:'EKeyDown',keyCode:27}).cancel;
  run({game,ui,unit,u,v,a,b,c,keys,ctx,click,tick,start,right,esc,event,listeners,logs,messages,state});
- assert(!logs.some(s=>/desativada|Falha|descartada/.test(s)),logs.join());count++;console.log('ok',name);
+ assert(!logs.some(s=>/disabled|Startup failed|discarded/.test(s)),logs.join());count++;console.log('ok',name);
 }
 test('FIFO, including same zone and deselection',({start,click,tick,u,a,b,c,ui,ctx})=>{
  start();assert(click(a,6));click(b,10);click(c,30);ui.currentSel=null;tick();tick();assert.deepEqual(u.orders,[[a,6]]);
@@ -57,11 +57,11 @@ test('stalled unit',({start,click,tick,u,b,c,ctx})=>{start();click(b,10);click(c
 test('network host disabled',({game,start,listeners})=>{game.host={};start();assert(!listeners.length)});
 test('network client disabled',({game,start,listeners})=>{game.client=true;start();assert(!listeners.length)});
 test('pause, duplicate init and dispose',({start,listeners,click,tick,u,b,game})=>{start();start();assert.equal(listeners.length,1);click(b,10);tick(0);assert(!u.orders.length);game.isDisposed=true;assert(tick());assert(!listeners.length)});
-test('32 pending limit',({start,click,tick,u,b,logs})=>{start();for(let i=1;i<=33;i++)click(b,5*i);assert(logs.at(-1).includes('cheia'));tick();for(let i=1;i<=32;i++){u.arrive(b,5*i);tick()}assert.equal(u.orders.length,32)});
+test('32 pending limit',({start,click,tick,u,b,logs})=>{start();for(let i=1;i<=33;i++)click(b,5*i);assert(logs.at(-1).includes('Queue full'));tick();for(let i=1;i<=32;i++){u.arrive(b,5*i);tick()}assert.equal(u.orders.length,32)});
 test('first update, Shift and progress report',({start,click,tick,messages,state,event,b,c,u})=>{
- start();assert(state.scriptDesc.includes('S6'));tick();assert(messages.at(-1).includes('Pronto'));
+ start();assert(state.scriptDesc.includes('S6'));tick();assert(messages.at(-1).includes('Ready'));
  event({kind:'EKeyDown',keyCode:16});assert(messages.at(-1).includes('K1'));click(b,21);click(c,35);
- assert(messages.at(-1).includes('Ponto 2'));tick();assert(state.scriptDesc.includes('M0 | Ordem 1'));u.arrive(b,21);tick();assert(state.scriptDesc.includes('M0 | Ordem 2'));
+ assert(messages.at(-1).includes('Waypoint 2'));tick();assert(state.scriptDesc.includes('M0 | Order 1'));u.arrive(b,21);tick();assert(state.scriptDesc.includes('M0 | Order 2'));
 });
 test('left and right Shift events work without polling',({start,keys,event,click,b})=>{
  start();keys.clear();for (const keyCode of [16,160,161]) { event({kind:'EKeyDown',keyCode});assert(click(b,10));event({kind:'EKeyUp',keyCode});assert(!click(b,10)) }
@@ -77,7 +77,7 @@ test('unknown job without a destination',({start,click,tick,u,a})=>{
 });
 test('diagnostic events are bounded, visible even if notification fails',({start,tick,click,me,state,b})=>{
  state.me.genericNotify=()=>{throw Error('no notification widget')};start();tick();for(let i=1;i<=13;i++)click(b,5*i);
- assert(state.scriptDesc.includes('Ponto 13'));assert.equal(state.scriptDesc.split('\n').length,10)
+ assert(state.scriptDesc.includes('Waypoint 13'));assert.equal(state.scriptDesc.split('\n').length,10)
 });
 test('right button reports K2 without swallowing click',({start,messages,right})=>{
  start();right();assert(messages.at(-1).includes('K2'))
@@ -91,7 +91,7 @@ test('unsupported selection reports U1',({start,u,messages,click,a})=>{
 test('normal native movement still waits',({start,click,tick,u,a,b})=>{
  start();u.job.kind='Moving';u.goingTo={};click(b,7);tick();assert(!u.orders.length);u.arrive(a,2);tick();assert.equal(u.orders.length,1)
 });
-// 0.3: a e zona externa, b e nossa base, c e outro territorio.
+// Group tests start outside our territory in a. We own b. Zone c is another destination.
 function pair(t) {
  const {ui,u,v,b,state,start}=t;
  b.owner=state.me;

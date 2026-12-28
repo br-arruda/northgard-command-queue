@@ -1,4 +1,0 @@
-function init() {
-    state.scriptDesc = "CQ TESTE OK";
-    me().genericNotify("CQ TESTE OK");
-}

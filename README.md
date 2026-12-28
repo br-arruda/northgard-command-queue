@@ -1,40 +1,53 @@
 # Northgard Command Queue
 
-Mod experimental de Northgard para partidas locais no Windows de 64 bits. Use **Shift + clique esquerdo** no chão para enfileirar uma marcha ou sobre um inimigo para enfileirar um ataque. Até 32 ordens pendentes por combatente.
+Queue moves and attacks for groups of fighters in a local single-player game of Northgard. Hold **Shift** and **left-click** each destination or enemy in order.
 
-## Ordens de grupo na versão 0.3
+**Version 0.3 is experimental.** All 40 simulated tests pass. Input handling, health checks, and group orders still need verification in the 64-bit Windows game client.
 
-Cada clique guarda os combatentes selecionados. Você pode mudar a seleção e dar ordens a outro grupo. Os integrantes recebem a ordem na mesma atualização do mod e aguardam o último a chegar antes de seguir para o próximo ponto. A velocidade das unidades e a animação dos ataques continuam a cargo do jogo.
+## Controls
 
-Se ao menos um deles for de uma zona externa para uma zona sua, o grupo só retoma a fila quando todos os sobreviventes estiverem em território próprio, com vida cheia. A regra também vale para um único guerreiro. Deslocar-se entre duas zonas próprias não exige cura.
+| Input | Effect |
+| --- | --- |
+| Shift + left-click open ground | Add a waypoint. |
+| Shift + left-click an enemy unit | Queue an attack if every selected fighter can attack that unit. |
+| Right-click | Clear the selected units' queues and issue the normal game order. |
+| Esc | Clear pending orders for selected units. The current move continues. |
 
-**Exemplo** — Selecione três combatentes fora do território. Com Shift e o botão esquerdo, marque um ponto na sua base e depois um inimigo. O grupo recua. Se dois já estiverem curados, ambos aguardam o terceiro antes de atacar. O mod não cura unidades. Sem cura disponível, use Esc para cancelar as etapas pendentes ou o clique direito para substituir a ordem.
+Each fighter can have up to 32 pending orders. Use the main map for targeting. Queues do not survive a save reload. The mod does not queue scouting, repairs, construction, or attacks on buildings.
 
-**Validação** — A versão 0.3 passou em 40 simulações locais. A captura de controles, a leitura de vida e as ordens de grupo ainda precisam de confirmação dentro do Northgard.
+## Group movement and healing
 
-## Instalação
+Each click records the selected fighters. You can switch to a different group while the first group follows its route. The mod sends each shared order to the whole group in one update and waits for the last fighter to reach the waypoint before moving on. The game controls movement speed and attack timing.
 
-1. Crie um mapa de teste no editor do Northgard ou use um mapa de teste existente. O repositório não inclui um mapa.
-2. Copie [script.hx](CommandQueueSP/script.hx) para a pasta do mapa em `Northgard/mods/`, ao lado de `map.dat`. Guarde uma cópia de qualquer script anterior.
-3. Comece uma nova partida local com esse mapa. Procure a mensagem **CQ 0.3 | Pronto**.
-4. Selecione um guerreiro parado. Segure Shift e clique com o botão esquerdo em três pontos do chão livre, formando um triângulo. Confira a numeração dos pontos e observe se ele percorre os três trechos.
+When at least one fighter returns from outside your territory to a zone you own, the group waits until every surviving member is home and at full health. This rule also applies to a lone fighter. Moving between two zones you already own does not trigger a healing wait.
 
-O clique direito dá uma ordem normal e limpa a fila da seleção. Esc descarta os pontos pendentes e preserva o deslocamento em curso. A fila não persiste ao recarregar a partida.
+For example, select three fighters outside your territory. Queue a return to your base, then an attack on an enemy. If two fighters recover first, they wait for the third before attacking. Healing depends on the game's own mechanics. If nobody can heal the group, press **Esc** to cancel pending orders or **right-click** to give a new order.
 
-## Diagnóstico e testes
+## Installation
 
-Veja os códigos de diagnóstico e o teste de carregamento em [LEIA-ME.txt](LEIA-ME.txt). Se a fila falhar, registre a versão do jogo, a unidade selecionada, o último aviso e o comportamento observado.
+1. Create a test map in the Northgard editor or use an existing test map. This repository contains the script only.
+2. Back up the map's existing script, if any. Copy [script.hx](CommandQueueSP/script.hx) into `Northgard/mods/<your-map>/` alongside `map.dat`.
+3. Start a new local single-player game on that map. Look for **CQ 0.3 | Ready**.
+4. Select an idle warrior. Hold Shift and left-click three open spots in a triangle. Check the waypoint numbers and watch the warrior follow the route.
 
-Com Node.js 22 ou superior, rode `node test.cjs` na raiz do projeto. O teste traduz um subconjunto do script para JavaScript e simula as unidades e os eventos de entrada. A integração com o interpretador e a interface do Northgard precisa ser testada no jogo.
+## Testing and troubleshooting
 
-## Histórico
+See the [testing guide](TESTING.md) for the retreat test, diagnostic codes, and a standalone load check. When reporting a problem, include the game version, selected units, last diagnostic message, and what happened.
 
-- **v0.3** — Ordens coletivas, espera por cura no retorno e ataque a uma unidade inimiga.
-- **v0.2** — Diagnóstico de entrada e acompanhamento de rotas.
-- **v0.1** — Protótipo de movimentação individual. O primeiro teste no jogo não executou a fila.
+Run `node test.cjs` from the repository root with Node.js 22 or later. The test harness translates a subset of the script to JavaScript and simulates units and input events. It does not run the Northgard interpreter or client.
 
-## Referências
+## Version history
 
-- [Vida de unidades](https://northgard.net/doc/api/current/BaseUnit.html) e [propriedade de zonas](https://northgard.net/doc/api/current/Zone.html) na API do Northgard.
-- [Guia de mods da Shiro Games](https://northgard.net/map-editor/how-to-mod/)
-- [Attack Move Controls MP, de 강두](https://steamcommunity.com/sharedfiles/filedetails/?id=3815230101), referência para a integração com os controles. O mod funciona de forma independente e utiliza recursos internos que podem mudar com atualizações do jogo.
+- **v0.3** added synchronized group orders, recovery waits, and attacks on individual enemies.
+- **v0.2** added input diagnostics and route tracking.
+- **v0.1** introduced individual movement queues. The queue did not execute in the first in-game test.
+
+## References
+
+- Northgard API documentation for [unit health](https://northgard.net/doc/api/current/BaseUnit.html) and [zone ownership](https://northgard.net/doc/api/current/Zone.html)
+- [Shiro Games modding guide](https://northgard.net/map-editor/how-to-mod/)
+- [Attack Move Controls MP by 강두](https://steamcommunity.com/sharedfiles/filedetails/?id=3815230101) informed the input and targeting code. Command Queue runs independently and uses internal client APIs that may change with game updates.
+
+## License
+
+[MIT](LICENSE)
