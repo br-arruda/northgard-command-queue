@@ -1,4 +1,4 @@
-// CommandQueueSP 0.3 - experimental single-player mod for Northgard (64-bit client).
+// CommandQueueSP 0.3.1 - experimental single-player mod for Northgard (64-bit client).
 // The input adapter uses integration points from Attack Move Controls
 // 0.2.0-mp1 by 강두 (Steam Workshop item 3815230101).
 // Internal client APIs may change. No RPC, file access or external data.
@@ -17,7 +17,8 @@ var cqShift:Bool = false;
 var cqStatus:Array<String> = [];
 var cqHUnit:Dynamic = null;
 var cqBase:Dynamic = null;
-var cqReady:Bool = false;
+var cqBootPending:Bool = false;
+var cqBootAttempts:Int = 0;
 var cqStep:String = "init";
 var cqFirstKey:Bool = true;
 var cqLast:Float = 0.0;
@@ -30,17 +31,19 @@ var cqLast:Float = 0.0;
 @sync function cqRecord(message:String) {
     cqStatus.push(message);
     if (cqStatus.length > 9) cqStatus.shift();
-    try { state.scriptDesc = "Command Queue 0.3\n" + cqStatus.join("\n"); } catch (ignored:Dynamic) {}
-    try { debug("[CQ 0.3] " + message); } catch (ignored:Dynamic) {}
+    try { state.scriptDesc = "Command Queue 0.3.1\n" + cqStatus.join("\n"); } catch (ignored:Dynamic) {}
+    try { debug("[CQ 0.3.1] " + message); } catch (ignored:Dynamic) {}
 }
 
 @sync function cqMsg(message:String) {
     cqRecord(message);
-    try { me().genericNotify("CQ 0.3 | " + message); } catch (ignored:Dynamic) {}
+    try { me().genericNotify("CQ 0.3.1 | " + message); }
+    catch (err:Dynamic) { cqRecord("N1 | Notification unavailable. " + err); }
 }
 
 @sync function cqDispose() {
     cqLive = false;
+    cqBootPending = false;
     cqShift = false;
     cqRoutes = [];
     cqLeft = false;
@@ -314,16 +317,12 @@ var cqLast:Float = 0.0;
     return 0;
 }
 
-@sync function cqTick(dt:Float):Bool {
+@sync function cqTick() {
     try {
-        if (!cqLive || !cqLocal()) { cqDispose(); return true; }
+        if (!cqLive || !cqLocal()) { cqDispose(); return; }
         var now:Float = (cqGame.state:Dynamic).time;
-        if (!cqReady) {
-            cqReady = true;
-            cqMsg("Ready | Shift + left-click the ground or an enemy");
-        }
         if (now < cqLast) { cqRoutes = []; cqLast = now; }
-        if (now - cqLast < 0.1 || cqRoutes.length == 0) return false;
+        if (now - cqLast < 0.1 || cqRoutes.length == 0) return;
         cqLast = now;
         var kept:Array<Dynamic> = [];
         var reserved:Array<Dynamic> = [];
@@ -361,8 +360,8 @@ var cqLast:Float = 0.0;
             }
         }
         cqRoutes = kept;
-        return false;
-    } catch (err:Dynamic) { cqMsg("Updates disabled. Error " + err); cqDispose(); return true; }
+        return;
+    } catch (err:Dynamic) { cqMsg("Updates disabled. Error " + err); cqDispose(); return; }
 }
 
 @sync function cqPanel(e:Dynamic):Bool {
@@ -469,12 +468,24 @@ var cqLast:Float = 0.0;
 
 @sync function cqStart() {
     try {
-        if (cqLive) return;
-        cqRecord("S0 | Starting");
+        if (cqLive || !cqBootPending) return;
+        cqBootPending = false;
+        cqBootAttempts++;
+        cqStep = "S1";
+        if (!isHost()) { cqRecord("S1 | Multiplayer client."); return; }
         var data:Dynamic = state;
         cqGame = data.game;
-        if (!isHost()) { cqRecord("S1 | Multiplayer client."); return; }
-        if (cqGame.host != null) { cqMsg("S2 | Multiplayer session detected."); return; }
+        if (cqGame != null && cqGame.host != null) { cqMsg("S2 | Multiplayer session detected."); return; }
+        cqStep = "S4";
+        // The first game update may precede the local player, UI or window.
+        if (cqGame == null || me() == null || cqGame.script == null || cqGame.ui == null ||
+            cqGame.sevents == null || (cqGame.sevents:Dynamic).window == null) {
+            if (cqBootAttempts < 12) {
+                cqBootPending = true;
+                if (cqBootAttempts == 1) cqRecord("S4 | Waiting for the game window and player.");
+            } else cqMsg("S4 | Game window or player unavailable.");
+            return;
+        }
         cqStep = "S3";
         var interpreter:Dynamic = (cqGame.script:Dynamic).interp;
         var resolve:String->Dynamic = interpreter.resolveType;
@@ -494,12 +505,26 @@ var cqLast:Float = 0.0;
         cqWin = (cqGame.sevents:Dynamic).window;
         if (cqWin == null || cqGame.ui == null) throw "Game window unavailable";
         cqLast = data.time;
-        cqLive = true;
-        cqCall(cqWin.eventTargets, "push", [(cqInput:Dynamic)]);
         cqStep = "S5";
-        cqCall(cqGame.event, "waitUntil", [(cqTick:Dynamic)]);
-        cqRecord("S6 | Controls registered. Waiting for the first update.");
+        cqCall(cqWin.eventTargets, "push", [(cqInput:Dynamic)]);
+        cqLive = true;
+        cqRecord("S6 | Controls registered.");
+        cqMsg("Ready | Shift + left-click the ground or an enemy");
     } catch (err:Dynamic) { cqMsg(cqStep + " | Startup failed. Error " + err); cqDispose(); }
 }
 
-function init() { cqStart(); }
+// Record loading before any access to the game's internal input objects.
+function init() {
+    if (cqLive) cqDispose();
+    cqStatus = [];
+    cqBootAttempts = 0;
+    cqFirstKey = true;
+    cqBootPending = true;
+    cqMsg("S0 | Loaded");
+}
+
+// Northgard calls this public entry point even without a window event scheduler.
+function regularUpdate(dt:Float) {
+    if (cqBootPending) cqStart();
+    if (cqLive) cqTick();
+}

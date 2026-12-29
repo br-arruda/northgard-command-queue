@@ -2,7 +2,7 @@
 
 Queue moves and attacks for groups of fighters in a local single-player game of Northgard. Hold **Shift** and **left-click** each destination or enemy in order.
 
-**Version 0.3 is experimental.** All 40 simulated tests pass. Input handling, health checks, and group orders still need verification in the 64-bit Windows game client.
+**Version 0.3.1 is experimental.** All 46 simulated tests pass. Input handling, health checks, and group orders still need verification in the 64-bit Windows game client.
 
 ## Controls
 
@@ -25,9 +25,9 @@ For example, select three fighters outside your territory. Queue a return to you
 
 ## Installation
 
-1. Create a test map in the Northgard editor or use an existing test map. This repository contains the script only.
+1. Create a test map in the Northgard editor or use an existing test map. Supply your own map. The repository includes the full script and a separate diagnostic script.
 2. Back up the map's existing script, if any. Copy [script.hx](CommandQueueSP/script.hx) into `Northgard/mods/<your-map>/` alongside `map.dat`.
-3. Start a new local single-player game on that map. Look for **CQ 0.3 | Ready**.
+3. Start a new local single-player game on that map. Let the game clock run. Look for **CQ 0.3.1 | S0 | Loaded**, then **CQ 0.3.1 | Ready**. If Ready never appears, follow the [startup checks](TESTING.md#check-startup).
 4. Select an idle warrior. Hold Shift and left-click three open spots in a triangle. Check the waypoint numbers and watch the warrior follow the route.
 
 ## Testing and troubleshooting
@@ -38,6 +38,7 @@ Run `node test.cjs` from the repository root with Node.js 22 or later. The test 
 
 ## Version history
 
+- **v0.3.1** separates script loading from control registration and runs the queue from Northgard’s documented `regularUpdate` callback.
 - **v0.3** added synchronized group orders, recovery waits, and attacks on individual enemies.
 - **v0.2** added input diagnostics and route tracking.
 - **v0.1** introduced individual movement queues. The queue did not execute in the first in-game test.
